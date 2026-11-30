@@ -48,6 +48,16 @@ def get(series, *names):
 
     raise Exception("No value found for %s" % names)
 
+def try_get_and_ignore_whitespace(series, *names):
+    """
+    Get value from series. Trying possible values until one exists.
+    If none exists, return "unknown"
+    """
+    for name in names:
+        if name in series._fields and getattr(series, name) != " ":
+            return getattr(series, name)
+
+    return "unknown"
 
 def convert(data: tuple, regio=None):
     hh, pp, tt = data
@@ -67,7 +77,7 @@ def convert(data: tuple, regio=None):
     for p in pp.itertuples():
         p_id = get_int_id(p, "HP_ID")
 
-        if "H_ID" in p._fields:
+        if "H_ID" in p._fields or "H_ID_Lok" in p._fields:
             hh_id = get_int_id(p, "H_ID")
         else:
             # Remove last character from person id
@@ -99,12 +109,21 @@ def convert(data: tuple, regio=None):
 
         depature = Mid2017.parse_time(t.W_SZ)
 
+        raise NotImplementedError("The MiD data contains no source destination group field. \n"
+                                  "However, the activity generation based on trips requires the field to be set in the internal Trip format.\n"
+                                  "Crashing here until an alternative was found for this.\n"
+                                  "See discussion in https://github.com/matsim-vsp/matsim-python-tools/pull/41")
+
         trip = Trip(
             t_id + "_" + str(n),
             get(t, "W_GEW", "gew_wege"), p_id, str(get_int_id(t, "H_ID")),
             n, int(t.ST_WOTAG), bool(t.feiertag), depature, int(t.wegmin), float(t.wegkm),
             Mid2017.main_mode(t), Mid2017.purpose(t), None,
-            float(t.wegkm) < 9994 and int(t.wegmin) < 9994 and depature is not None
+            float(t.wegkm) < 9994 and int(t.wegmin) < 9994 and depature is not None,
+            "not_surveyed", # from_location
+            str(try_get_and_ignore_whitespace(t, "GITTER_SO_500m", "GITTER_SO_1km", "GITTER_SO_5km")),  # from_zone
+            "not_surveyed", # to_location
+            str(try_get_and_ignore_whitespace(t, "GITTER_ZO_500m", "GITTER_ZO_1km", "GITTER_ZO_5km")),  # to_zone
         )
 
         if trip.purpose == Purpose.WAYBACK:
